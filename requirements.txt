@@ -1,0 +1,5 @@
+# ── Third-party dependencies ─────────────────────────────────────────────────
+# All other imports (asyncio, subprocess, pathlib, re, etc.) are Python stdlib.
+
+requests>=2.31.0       # Notion API + Figma API HTTP calls
+python-dotenv>=1.0.0   # Load .env file into os.environ

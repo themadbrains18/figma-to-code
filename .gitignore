@@ -1,0 +1,6 @@
+.env
+.sections-cache.json
+pipeline.log
+__pycache__/
+*.pyc
+.DS_Store
