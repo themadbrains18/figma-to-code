@@ -12,6 +12,105 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 
+# ── Default prompt appended to EVERY section (new + existing) ─────────────────
+
+DEFAULT_SECTION_PROMPT = """
+---
+
+FIGMA MCP WORKFLOW
+
+Before making changes:
+
+1. Use Figma MCP tools to fetch:
+   * node design context
+   * screenshot preview
+   * typography tokens
+   * spacing values
+   * color tokens
+   * SVG/image assets
+
+2. Inspect both nodes carefully:
+   * desktop layout
+   * mobile layout
+   * auto-layout rules
+   * padding / margin
+   * gap spacing
+   * typography hierarchy
+
+3. Compare the existing implementation with the **Figma screenshot**.
+
+---
+
+GOAL
+
+Improve the existing component so the layout matches the Figma design exactly.
+
+Focus on fixing:
+• padding
+• margin
+• gap spacing
+• typography scale
+• alignment
+• responsive behavior
+
+Do NOT rewrite the component from scratch.
+Preserve the **existing structure, logic, and component hierarchy**.
+
+---
+
+TECH STACK
+
+Framework: Next.js (App Router)
+Language: TypeScript
+Styling: Tailwind CSS
+
+---
+
+TAILWIND RULES
+
+Use Tailwind utilities only.
+Do NOT hardcode hex colors.
+Use project design tokens defined in `globals.css`.
+
+Container pattern:
+max-w-[1216px] mx-auto px-4 sm:px-6 lg:px-8
+
+---
+
+RESPONSIVE STRATEGY
+
+Mobile-first approach.
+
+Breakpoints:
+sm → 640px
+md → 768px
+lg → 1024px
+xl → 1280px
+
+Ensure the section matches both:
+• Desktop Figma layout
+• Mobile Figma layout
+
+---
+
+IMAGES
+
+Use next/image for all images.
+Never use <img> tags.
+
+---
+
+EXPECTED OUTPUT
+
+Return:
+1. List of spacing / layout mismatches found
+2. Updated Tailwind classes
+3. Improved component code
+4. Explanation of adjustments made
+5. Ensure pixel-perfect match with both Figma designs
+""".strip()
+
+
 class PromptBuilder:
     def __init__(self, project_dir: str):
         self.project_dir = Path(project_dir).resolve()
@@ -94,6 +193,8 @@ Check project context below. Reuse existing UI components/data. Follow .claude/r
 {mobile_block}
 {instructions_block}
 Create the files. Data file first, then component.
+
+{DEFAULT_SECTION_PROMPT}
 """.strip(),
             "output_path": output_path,
             "commit_message": f"feat({slug}): {'update' if section_type == 'Existing' else 'add'} {component_name}",

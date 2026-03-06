@@ -12,6 +12,7 @@ Cache file: .sections-cache.json (in automation dir, git-ignored)
 import json
 import logging
 from pathlib import Path
+from prompt_builder import DEFAULT_SECTION_PROMPT
 
 log = logging.getLogger(__name__)
 
@@ -335,9 +336,59 @@ class SectionCache:
         if not (has_color or has_image or has_text or has_dimension):
             parts.append("  - Review the Figma design and apply any visual differences")
 
+        # ── Props-based architecture ──────────────────────────────────────
+        parts.append("")
+        parts.append("## IMPORTANT — Props Architecture:")
+        parts.append("  All visual data that differs from the original MUST be passed as component props.")
+        parts.append("  The parent/page component controls the data; this component only renders it.")
+        parts.append("")
+        parts.append("  Rules:")
+
+        if has_color:
+            parts.append("  - Define props for colors (e.g. `bgColor`, `accentColor`) with the NEW colors as default values")
+
+        if has_image:
+            parts.append("  - Define props for images (e.g. `heroImage`, `galleryImages`) with mock/placeholder URLs as defaults")
+
+        if has_text:
+            parts.append("  - Define props for all text content (e.g. `heading`, `subheading`, `description`) with the NEW text as defaults")
+
+        if has_dimension:
+            parts.append("  - Define props for spacing/height if they differ (e.g. `sectionHeight`, `gap`)")
+
+        parts.append("  - Every prop MUST have a sensible default value (mock data) so the component works standalone without breaking")
+        parts.append("  - Use TypeScript interface for props: `interface {component}Props {{ ... }}`".format(component=component_name))
+        parts.append("  - Parent component passes props to customize; component renders with defaults if no props given")
+        parts.append("")
+        parts.append("  Example pattern:")
+        parts.append("  ```tsx")
+        parts.append(f"  interface {component_name}Props {{")
+        if has_color:
+            parts.append(f'    bgColor?: string;')
+        if has_image:
+            parts.append(f'    heroImage?: string;')
+        if has_text:
+            parts.append(f'    heading?: string;')
+        parts.append(f"  }}")
+        parts.append(f"")
+        parts.append(f"  const {component_name} = ({{")
+        if has_color:
+            parts.append(f'    bgColor = "{new_colors[0] if new_colors else "#FFFFFF"}",')
+        if has_image:
+            parts.append(f'    heroImage = "/images/placeholder.jpg",')
+        if has_text:
+            parts.append(f'    heading = "Default Heading Text",')
+        parts.append(f"  }}: {component_name}Props) => {{")
+        parts.append(f"    // ... render using props")
+        parts.append(f"  }}")
+        parts.append("  ```")
+
         parts.append("")
         parts.append("DO NOT change the component structure or layout.")
         parts.append("ONLY change visual properties: colors, images, text, spacing.")
+        parts.append("ENSURE the component does not break — all props must have mock defaults.")
+        parts.append("")
+        parts.append(DEFAULT_SECTION_PROMPT)
 
         return "\n".join(parts)
 
