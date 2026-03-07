@@ -5,12 +5,13 @@ Expected Airtable table columns:
   - Name            (Single line text)   — Screen/section name e.g. "Hero Section"
   - Desktop URL     (URL)                — Figma URL pointing to specific node (desktop)
   - Mobile URL      (URL)                — Figma URL pointing to specific node (mobile)
-  - Status          (Single select)      — pending | processing | done | failed
+  - Status          (Single select)      — pending | processing | done | failed | retry
   - Type            (Single select)      — Page | Section
   - Section Prompt  (Long text)          — Instructions for Claude
   - Page Slug       (Single line text)   — Route e.g. "/" or "/about"
   - Section Type    (Single select)      — New | Existing
   - Component Name  (Single line text)   — e.g. "HeroSection.tsx"
+  - Sort Order      (Number)             — Section position on page (1, 2, 3...)
 """
 
 import requests
@@ -30,6 +31,7 @@ FIELDS = [
     "Page Slug",
     "Section Type",
     "Component Name",
+    "Sort Order",
 ]
 
 
@@ -46,9 +48,9 @@ class AirtableClient:
     # ── Public API ───────────────────────────────────────────────────────────
 
     def get_pending_pages(self) -> list[dict]:
-        """Fetch all records where Status = 'pending' AND Type = 'Page'."""
+        """Fetch all records where Status = 'pending' or 'retry' AND Type = 'Page'."""
         params = {
-            "filterByFormula": "AND({Status} = 'pending', {Type} = 'Page')",
+            "filterByFormula": "AND(OR({Status} = 'pending', {Status} = 'retry'), {Type} = 'Page')",
             "fields[]": FIELDS,
         }
         records = self._fetch_all(params)
@@ -75,10 +77,12 @@ class AirtableClient:
         return pages
 
     def get_pending_sections(self) -> list[dict]:
-        """Fetch all records where Status = 'pending' AND Type = 'Section'."""
+        """Fetch all records where Status = 'pending' or 'retry' AND Type = 'Section', sorted by Sort Order."""
         params = {
-            "filterByFormula": "AND({Status} = 'pending', {Type} = 'Section')",
+            "filterByFormula": "AND(OR({Status} = 'pending', {Status} = 'retry'), {Type} = 'Section')",
             "fields[]": FIELDS,
+            "sort[0][field]": "Sort Order",
+            "sort[0][direction]": "asc",
         }
         records = self._fetch_all(params)
 
@@ -105,7 +109,11 @@ class AirtableClient:
                 "instructions": fields.get("Section Prompt", "").strip(),
                 "section_type": fields.get("Section Type", "New").strip(),
                 "component_name": component_name,
+                "sort_order": fields.get("Sort Order", 999),
             })
+
+        # Double-sort in Python as fallback (Airtable sort may not work if field missing)
+        sections.sort(key=lambda s: s.get("sort_order", 999))
 
         log.info(f"Airtable → {len(sections)} pending section(s) found.")
         return sections
@@ -143,6 +151,8 @@ class AirtableClient:
                     fields["Page Slug"] = s["page_slug"]
                 if s.get("mobile_url"):
                     fields["Mobile URL"] = s["mobile_url"]
+                if s.get("sort_order") is not None:
+                    fields["Sort Order"] = s["sort_order"]
 
                 records.append({"fields": fields})
 
@@ -156,6 +166,36 @@ class AirtableClient:
 
         log.info(f"  Created {len(created_ids)} section row(s) in Airtable.")
         return created_ids
+
+    def get_done_sections_for_page(self, page_slug: str) -> list[dict]:
+        """Fetch all 'done' Section rows for a given page_slug, sorted by Sort Order."""
+        if not page_slug:
+            slug_filter = "OR({Page Slug} = '', {Page Slug} = BLANK())"
+        else:
+            slug_filter = f"{{Page Slug}} = '{page_slug}'"
+
+        params = {
+            "filterByFormula": f"AND({{Status}} = 'done', {{Type}} = 'Section', {slug_filter})",
+            "fields[]": FIELDS,
+            "sort[0][field]": "Sort Order",
+            "sort[0][direction]": "asc",
+        }
+        records = self._fetch_all(params)
+
+        sections = []
+        for record in records:
+            fields = record.get("fields", {})
+            component_name = fields.get("Component Name", "").strip()
+            if not component_name:
+                continue
+            sections.append({
+                "id": record["id"],
+                "component_name": component_name,
+                "sort_order": fields.get("Sort Order", 999),
+            })
+
+        sections.sort(key=lambda s: s.get("sort_order", 999))
+        return sections
 
     def update_status(self, record_id: str, status: str) -> None:
         """Update Status field. Fails silently if field doesn't exist."""

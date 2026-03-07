@@ -56,6 +56,15 @@ class FigmaClient:
             "width": bb.get("width", 0),
             "height": bb.get("height", 0),
             "children": node.get("children", []),
+            # Visual properties — needed for prompt building
+            "fills": node.get("fills", []),
+            "backgroundColor": node.get("backgroundColor"),
+            "layoutMode": node.get("layoutMode"),
+            "paddingTop": node.get("paddingTop", 0),
+            "paddingRight": node.get("paddingRight", 0),
+            "paddingBottom": node.get("paddingBottom", 0),
+            "paddingLeft": node.get("paddingLeft", 0),
+            "itemSpacing": node.get("itemSpacing", 0),
         }
 
         log.info(f"  Figma node: '{result['name']}' ({int(result['width'])}x{int(result['height'])}px)")
@@ -72,12 +81,15 @@ class FigmaClient:
             "width":       1440,
             "height":      900,
             "type":        "FRAME",
-            "figma_url":   "https://www.figma.com/design/<file_key>/...?node-id=764-32410&m=dev"
+            "figma_url":   "https://www.figma.com/design/<file_key>/<slug>?node-id=764-32410&m=dev"
           }
         """
         file_key, node_id = self._parse_url(figma_url)
         if not file_key or not node_id:
             raise ValueError(f"Could not parse Figma URL (need file key + node-id): {figma_url}")
+
+        # Extract file name slug from original URL for full URLs
+        file_slug = self._extract_file_slug(figma_url)
 
         url = f"{FIGMA_API}/files/{file_key}/nodes"
         params = {"ids": node_id}
@@ -105,11 +117,11 @@ class FigmaClient:
             child_name = child.get("name", "")
             bb = child.get("absoluteBoundingBox", {})
 
-            # Build Figma URL for this child section
-            # node-id uses dashes in URL format: "764:32410" → "764-32410"
+            # Build FULL Figma URL with file name slug
             url_node_id = child_id.replace(":", "-")
             section_url = (
                 f"https://www.figma.com/design/{file_key}"
+                f"{file_slug}"
                 f"?node-id={url_node_id}&m=dev"
             )
 
@@ -123,10 +135,14 @@ class FigmaClient:
                 "node_id": child_id,
                 "width": int(bb.get("width", 0)),
                 "height": int(bb.get("height", 0)),
+                "y_position": bb.get("y", 0),  # for sorting
                 "type": child_type,
                 "children": child.get("children", []),  # needed for structural fingerprinting
                 "figma_url": section_url,
             })
+
+        # Sort by Y position (top to bottom) to match Figma visual order
+        sections.sort(key=lambda s: s.get("y_position", 0))
 
         log.info(f"  Found {len(sections)} section(s) in page.")
         return sections
@@ -283,3 +299,17 @@ class FigmaClient:
             node_id = node_id.replace("-", ":")
 
         return file_key, node_id
+
+    def _extract_file_slug(self, url: str) -> str:
+        """
+        Extract the file name slug from a Figma URL.
+        e.g. from '/design/FxRloHecCCq85wbx6oKTDN/Glamour-Salon---Ladies--Hair-Salon-Business-Website-Figma-UI-Kit?...'
+        returns '/Glamour-Salon---Ladies--Hair-Salon-Business-Website-Figma-UI-Kit'
+        """
+        parsed = urlparse(url)
+        path = parsed.path  # e.g. /design/FxRloHecCCq85wbx6oKTDN/Glamour-Salon---...
+        parts = path.split("/")
+        # parts: ['', 'design', 'FxRloHecCCq85wbx6oKTDN', 'Glamour-Salon---...']
+        if len(parts) >= 4:
+            return f"/{parts[3]}"
+        return ""

@@ -156,6 +156,7 @@ async def expand_page(
                 "component_name": component,
                 "section_type": section_type,
                 "page_slug": page.get("page_slug", ""),
+                "sort_order": i,  # preserve Figma Y-position order (top → bottom)
             }
             if change_instruction:
                 row["section_prompt"] = change_instruction
@@ -172,6 +173,7 @@ async def expand_page(
 
     except Exception as e:
         log.error(f"  ❌ Failed to expand '{page_name}': {e}", exc_info=True)
+        log.info("  💡 To retry: set Status to 'retry' in Airtable and re-run the pipeline.")
         airtable.update_status(record_id, "failed")
 
 
@@ -241,7 +243,7 @@ async def run_pipeline() -> None:
         table_name=config["AIRTABLE_TABLE_NAME"],
     )
     figma = FigmaClient(config["FIGMA_TOKEN"])
-    builder = PromptBuilder(config["PROJECT_DIR"])
+    builder = PromptBuilder(config["PROJECT_DIR"], brand_name=config.get("BRAND_NAME", ""))
     cache = SectionCache()
     # claude = ClaudeRunner(
     #     project_dir=config["PROJECT_DIR"],
@@ -260,99 +262,113 @@ async def run_pipeline() -> None:
     else:
         log.info("No pending pages found.")
 
-    # ── Phase 2: Section Processing (Claude CLI — DISABLED) ───────────────
+    # ── Phase 2: Section Processing (Claude CLI) ────────────────────────────
     log.info("\nFetching pending sections from Airtable...")
     sections = airtable.get_pending_sections()
 
     if sections:
         log.info(f"Found {len(sections)} section(s) ready for processing.\n")
 
-        for s in sections:
+        for idx, s in enumerate(sections, 1):
             section_type = s.get("section_type", "New")
-            log.info(f"  [{section_type:8s}] {s['component_name']:30s} → {s.get('page_slug') or '/'}")
+            order = s.get("sort_order", "?")
+            log.info(f"  #{order:<3} [{section_type:8s}] {s['component_name']:30s} → {s.get('page_slug') or '/'}")
             log.info(f"            Desktop: {s['desktop_url']}")
             if s.get("mobile_url"):
                 log.info(f"            Mobile : {s['mobile_url']}")
 
-        log.info("\n  ⏸️  Claude CLI processing is DISABLED. Uncomment to enable.")
+        claude_enabled = config.get("CLAUDE_ENABLED", "false").lower() == "true"
 
-        # ── Uncomment below to enable Claude processing ──────────────────
-        #
-        # claude = ClaudeRunner(project_dir=config["PROJECT_DIR"], model=config.get("CLAUDE_MODEL"))
-        # github = GitHubPusher(config["PROJECT_DIR"], config["GITHUB_BRANCH"])
-        # scanner = ProjectScanner(config["PROJECT_DIR"])
-        #
-        # # Mark all as processing
-        # for s in sections:
-        #     airtable.update_status(s["id"], "processing")
-        #
-        # # Scan project context
-        # log.info("\nScanning project structure...")
-        # project_context = scanner.get_context_block()
-        #
-        # # Process sections sequentially
-        # log.info(f"\nProcessing {len(sections)} section(s)...\n")
-        #
-        # all_files = []
-        # succeeded = []
-        # failed = []
-        #
-        # for s in sections:
-        #     component = s["component_name"]
-        #     log.info(f"  ── {component} ──")
-        #
-        #     r = await process_section(s, figma, builder, claude, project_context)
-        #
-        #     if isinstance(r, Exception):
-        #         log.error(f"  ❌ {component}: {r}")
-        #         failed.append({"section": s, "error": str(r)})
-        #         airtable.update_status(s["id"], "failed")
-        #         continue
-        #
-        #     if r["success"]:
-        #         log.info(f"  ✅ {component}")
-        #         all_files.extend(r["files"])
-        #         succeeded.append(s)
-        #         airtable.update_status(s["id"], "done")
-        #     else:
-        #         log.error(f"  ❌ {component}: {r['error']}")
-        #         failed.append(r)
-        #         airtable.update_status(s["id"], "failed")
-        #
-        # log.info(f"\n  Sections: {len(succeeded)} done, {len(failed)} failed.")
-        #
-        # # Generate page.tsx for each unique Page Slug
-        # if succeeded:
-        #     page_groups = defaultdict(list)
-        #     for s in succeeded:
-        #         page_groups[s["page_slug"]].append(s["component_name"])
-        #
-        #     for page_slug, components in page_groups.items():
-        #         log.info(f"\n  Building page.tsx for '{page_slug or '/'}' with {len(components)} section(s)...")
-        #
-        #         page_prompt = builder.build_page_prompt(
-        #             page_slug=page_slug,
-        #             component_names=components,
-        #         )
-        #
-        #         page_result = await claude.run(page_prompt)
-        #
-        #         if isinstance(page_result, Exception):
-        #             log.error(f"  ❌ Page '{page_slug}' failed: {page_result}")
-        #         elif page_result["success"]:
-        #             all_files.extend(page_result.get("files", []))
-        #             log.info(f"  ✅ Page: {page_prompt['output_path']}")
-        #         else:
-        #             log.error(f"  ❌ Page '{page_slug}' failed: {page_result['error']}")
-        #
-        # # Git push
-        # if all_files:
-        #     commit_msg = f"feat: build {len(succeeded)} section(s), {len(all_files)} file(s)"
-        #     log.info(f"\n  Pushing {len(all_files)} file(s) to GitHub...")
-        #     await asyncio.to_thread(github.push, all_files, commit_msg)
-        #     log.info("  Pushed to GitHub.")
-        #
-        # log.info(f"\n  {len(succeeded)} ok, {len(failed)} failed.")
+        if not claude_enabled:
+            log.info("\n  ⏸️  Claude CLI processing is DISABLED. Set CLAUDE_ENABLED=true in .env to enable.")
+        else:
+            log.info("\n  🚀 Claude CLI processing is ENABLED. Starting...\n")
+
+            claude = ClaudeRunner(project_dir=config["PROJECT_DIR"], model=config.get("CLAUDE_MODEL"))
+            github = GitHubPusher(config["PROJECT_DIR"], config["GITHUB_BRANCH"])
+            scanner = ProjectScanner(config["PROJECT_DIR"])
+
+            # Mark all as processing
+            for s in sections:
+                airtable.update_status(s["id"], "processing")
+
+            # Scan project context
+            log.info("Scanning project structure...")
+            project_context = scanner.get_context_block()
+
+            # Process sections sequentially
+            log.info(f"\nProcessing {len(sections)} section(s)...\n")
+
+            all_files = []
+            succeeded = []
+            failed = []
+
+            for s in sections:
+                component = s["component_name"]
+                log.info(f"  ── {component} ──")
+
+                r = await process_section(s, figma, builder, claude, project_context)
+
+                if isinstance(r, Exception):
+                    log.error(f"  ❌ {component}: {r}")
+                    failed.append({"section": s, "error": str(r)})
+                    airtable.update_status(s["id"], "failed")
+                    continue
+
+                if r["success"]:
+                    log.info(f"  ✅ {component}")
+                    all_files.extend(r["files"])
+                    succeeded.append(s)
+                    airtable.update_status(s["id"], "done")
+                else:
+                    log.error(f"  ❌ {component}: {r['error']}")
+                    failed.append(r)
+                    airtable.update_status(s["id"], "failed")
+
+            log.info(f"\n  Sections: {len(succeeded)} done, {len(failed)} failed.")
+            if failed:
+                log.info("  💡 To retry failed sections: set their Status to 'retry' in Airtable and re-run the pipeline.")
+
+            # Generate page.tsx for each unique Page Slug
+            # IMPORTANT: Include ALL done sections for the page, not just current run.
+            # This ensures retry of 1 section doesn't remove the other 11 from page.tsx.
+            if succeeded:
+                affected_slugs = set(s["page_slug"] for s in succeeded)
+
+                for page_slug in affected_slugs:
+                    # Fetch ALL done sections for this page from Airtable (sorted by Sort Order)
+                    all_page_sections = airtable.get_done_sections_for_page(page_slug)
+                    components = [s["component_name"] for s in all_page_sections]
+
+                    if not components:
+                        log.warning(f"  No done sections found for page '{page_slug or '/'}' — skipping page.tsx")
+                        continue
+
+                    log.info(f"\n  Building page.tsx for '{page_slug or '/'}' with {len(components)} section(s) (all done)...")
+
+                    page_prompt = builder.build_page_prompt(
+                        page_slug=page_slug,
+                        component_names=components,
+                    )
+
+                    page_result = await claude.run(page_prompt)
+
+                    if isinstance(page_result, Exception):
+                        log.error(f"  ❌ Page '{page_slug}' failed: {page_result}")
+                    elif page_result["success"]:
+                        all_files.extend(page_result.get("files", []))
+                        log.info(f"  ✅ Page: {page_prompt['output_path']}")
+                    else:
+                        log.error(f"  ❌ Page '{page_slug}' failed: {page_result['error']}")
+
+            # Git push
+            if all_files:
+                commit_msg = f"feat: build {len(succeeded)} section(s), {len(all_files)} file(s)"
+                log.info(f"\n  Pushing {len(all_files)} file(s) to GitHub...")
+                await asyncio.to_thread(github.push, all_files, commit_msg)
+                log.info("  Pushed to GitHub.")
+
+            log.info(f"\n  {len(succeeded)} ok, {len(failed)} failed.")
 
     else:
         log.info("No pending sections found.")

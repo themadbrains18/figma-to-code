@@ -12,7 +12,7 @@ Cache file: .sections-cache.json (in automation dir, git-ignored)
 import json
 import logging
 from pathlib import Path
-from prompt_builder import DEFAULT_SECTION_PROMPT
+from prompt_builder import DEFAULT_SECTION_PROMPT_EXISTING
 
 log = logging.getLogger(__name__)
 
@@ -388,7 +388,7 @@ class SectionCache:
         parts.append("ONLY change visual properties: colors, images, text, spacing.")
         parts.append("ENSURE the component does not break — all props must have mock defaults.")
         parts.append("")
-        parts.append(DEFAULT_SECTION_PROMPT)
+        parts.append(DEFAULT_SECTION_PROMPT_EXISTING)
 
         return "\n".join(parts)
 

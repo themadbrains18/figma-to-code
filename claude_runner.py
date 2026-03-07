@@ -64,8 +64,7 @@ class ClaudeRunner:
 
         Flags:
           --print                        non-interactive / pipe mode
-          --dangerously-skip-permissions  auto-approve all file writes
-          --allowedTools                  Edit,Write,Bash(git:false)
+          --dangerously-skip-permissions  auto-approve all tool calls (incl. MCP)
           --model                        model to use (supports thinking)
         """
         full_prompt = (
@@ -77,7 +76,6 @@ class ClaudeRunner:
             "claude",
             "--print",
             "--dangerously-skip-permissions",
-            "--allowedTools", "Edit,Write,Bash(git:false)",
         ]
 
         # Add model flag if specified

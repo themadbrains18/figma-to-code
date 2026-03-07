@@ -17,8 +17,10 @@ REQUIRED_KEYS = [
 ]
 
 OPTIONAL_KEYS = [
+    "CLAUDE_ENABLED",     # true/false to enable Claude CLI processing
     "CLAUDE_MODEL",       # e.g., claude-sonnet-4-5-20250514 (supports thinking)
     "CONCURRENCY_LIMIT",  # max parallel Claude processes (default: 5)
+    "BRAND_NAME",         # company/brand name for branding context
 ]
 
 
